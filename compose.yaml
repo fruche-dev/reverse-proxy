@@ -1,0 +1,50 @@
+# Runs the reverse proxy in front of a backend.
+#
+#   docker compose up --build
+#
+# Then send requests to http://localhost:8080; they are forwarded to the backend.
+# Health and metrics: http://localhost:9000/q/health and http://localhost:9000/q/metrics
+#
+# To proxy to your own server instead of the demo backend, set PROXY_TARGET
+# (in your shell or a .env file next to this file), e.g.
+#   PROXY_TARGET=http://host.docker.internal:3000 docker compose up --build reverse-proxy
+
+name: reverse-proxy
+
+services:
+  reverse-proxy:
+    build: .
+    image: reverse-proxy:latest
+    ports:
+      - "${PROXY_PORT:-8080}:8080"
+      # Management interface: published on localhost only.
+      - "127.0.0.1:${MANAGEMENT_PORT:-9000}:9000"
+    environment:
+      PROXY_ROUTES_0__PREFIX: "/"
+      PROXY_ROUTES_0__TARGET: "${PROXY_TARGET:-http://backend:80}"
+      PROXY_ROUTES_0__STRIP_PREFIX: "false"
+      PROXY_CONNECT_TIMEOUT: "${PROXY_CONNECT_TIMEOUT:-5s}"
+      PROXY_READ_TIMEOUT: "${PROXY_READ_TIMEOUT:-30s}"
+      PROXY_PRESERVE_HOST: "${PROXY_PRESERVE_HOST:-false}"
+      PROXY_TRUST_FORWARDED_HEADERS: "${PROXY_TRUST_FORWARDED_HEADERS:-false}"
+    extra_hosts:
+      # Lets PROXY_TARGET point at a server running on the Docker host (Linux too).
+      - "host.docker.internal:host-gateway"
+    healthcheck:
+      # The JRE image has no curl or wget, so ask the readiness endpoint through bash.
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /q/health/ready HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n' >&3 && head -n 1 <&3 | grep -q ' 200 '"]
+      interval: 10s
+      timeout: 3s
+      start_period: 15s
+      retries: 3
+    # Longer than quarkus.shutdown.timeout (10s), so in-flight requests can finish.
+    stop_grace_period: 15s
+    restart: unless-stopped
+
+  # Demo backend: echoes each request it receives, including the headers the
+  # proxy adds (X-Forwarded-*, X-Request-Id). Replace it with your client server.
+  backend:
+    image: traefik/whoami:v1.11
+    expose:
+      - "80"
+    restart: unless-stopped

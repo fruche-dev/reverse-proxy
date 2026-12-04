@@ -48,6 +48,36 @@ PROXY_ROUTES_0__TARGET=http://client-server:8080 java -jar target/quarkus-app/qu
 | 8080 | Proxy (all paths are forwarded) |
 | 9000 | `/q/health`, `/q/health/live`, `/q/health/ready`, `/q/metrics` |
 
+### With Docker Compose
+
+`compose.yaml` builds the image from the `Dockerfile` and runs the proxy in front of a demo backend ([traefik/whoami](https://github.com/traefik/whoami)). The demo backend echoes every request it receives, so you can see the headers the proxy adds. You only need Docker; no local JDK is required.
+
+```bash
+docker compose up --build
+```
+
+```bash
+curl http://localhost:8080/hello
+```
+
+To proxy to your own server instead, set `PROXY_TARGET`, either in your shell or in a `.env` file next to `compose.yaml`. To reach a server running on the Docker host, use `host.docker.internal`:
+
+```bash
+PROXY_TARGET=http://host.docker.internal:3000 docker compose up --build reverse-proxy
+```
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `PROXY_TARGET` | `http://backend:80` | Upstream for the `/` route. |
+| `PROXY_PORT` | `8080` | Host port for proxy traffic. |
+| `MANAGEMENT_PORT` | `9000` | Host port for health and metrics, published on `127.0.0.1` only. |
+| `PROXY_CONNECT_TIMEOUT`, `PROXY_READ_TIMEOUT` | `5s`, `30s` | See the configuration table below. |
+| `PROXY_PRESERVE_HOST`, `PROXY_TRUST_FORWARDED_HEADERS` | `false` | See the configuration table below. |
+
+The image runs as a non-root user on a JRE-only base. Compose checks the container's health through `/q/health/ready`. Extra JVM flags can be passed with `JAVA_TOOL_OPTIONS`.
+
+For more routes, add `PROXY_ROUTES_1__PREFIX`, `PROXY_ROUTES_1__TARGET` and so on under `environment` in `compose.yaml`.
+
 ## Configuration
 
 Set these in `src/main/resources/application.properties` or as environment variables (`proxy.routes[0].target` → `PROXY_ROUTES_0__TARGET`).
@@ -93,4 +123,4 @@ Upstream HTTPS uses the JVM's default truststore, with hostname verification on.
 
 ## Not yet included
 
-Possible next steps: load balancing across several upstream instances (SmallRye Stork), retries and circuit breaking, WebSocket pass-through, rate limiting, authentication at the edge, CORS, TLS termination settings, and a Dockerfile.
+Possible next steps: load balancing across several upstream instances (SmallRye Stork), retries and circuit breaking, WebSocket pass-through, rate limiting, authentication at the edge, CORS, and TLS termination settings.
